@@ -445,8 +445,8 @@
             <span class="project-tag">SECURITY · 사이드(창업 프로젝트)</span>
             <h4>VibeShield → VibeSupervisor</h4>
             <span class="pc-period">2026.06 ~ 현재</span>
-            <span class="pc-award"><i class="fas fa-trophy"></i> 「모두의 창업」 1차 선정 — VibeShield</span>
-            <span class="pc-award"><i class="fas fa-trophy"></i> 「모두의 창업」 2차 선정 — VibeSupervisor로 전환</span>
+            <span class="pc-award"><i class="fas fa-trophy"></i> 「모두의 창업」 1차 선정(VibeShield)</span>
+            <span class="pc-award"><i class="fas fa-trophy"></i> 「모두의 창업」 2차 선정(VibeSupervisor로 전환)</span>
           </div>
           <div class="pc-block">
             <span class="pc-label">목표</span>
@@ -760,39 +760,45 @@
       <ul class="problem-solution-list">
         <li>
           <b>실시간 알람(SSE) 성능 최적화</b><br>
-          <span class="ps-label">문제</span> 서로 다른 목적(캐싱·알람평가)의 두 컨슈머가 같은 텔레메트리를 이중 구독, 매 메시지마다 DB 조회 발생<br>
-          <span class="ps-label">해결</span> 구독 메타(30초)·알람규칙 존재여부(5초) 캐싱으로 불필요한 DB 접근 차단<br>
-          <span class="ps-label">결과</span> 초당 수백 건 유입 시에도 커넥션 풀 고갈 없이 안정 처리
+          <span class="ps-label">원인</span> 디바이스가 많은 현장에서 메시지 유입이 몰리는 구간에 DB 커넥션 풀이 고갈되는 장애가 발생. 코드를 보니 캐싱·알람평가 두 컨슈머가 같은 텔레메트리를 이중 구독하면서 메시지마다 구독 메타·알람규칙 존재 여부를 매번 DB로 조회하고 있었고, 값마다 개별 UPSERT까지 겹쳐 Promise가 누적되며 메모리 부족까지 이어지는 구조였음<br>
+          <span class="ps-label">해결</span> 읽기·쓰기 양쪽을 같이 줄이기로 하고, 구독 메타(30초)·알람규칙 존재여부(5초)는 캐싱으로 조회 자체를 없앴고, 쓰기는 동기 버퍼에 최신값만 남긴 뒤 1.5초 주기로 bulk UPSERT하도록 전환<br>
+          <span class="ps-label">결과</span> 디바이스 3,501대·태그 3만 개 규모에서 초당 9,000건(시간당 약 3,200만 건) 처리를 검증, 동시 처리 20개 제한·대기 5,000건 초과분 드롭 기준까지 둔 상태로 커넥션 풀 고갈 없이 안정 처리
         </li>
         <li>
           <b>DB 커넥션 풀·타임아웃 정책</b><br>
-          <span class="ps-label">문제</span> API 서버(동시요청 多)와 폴러(순차처리 위주)가 같은 풀 설정을 써서 특성이 안 맞음<br>
-          <span class="ps-label">해결</span> 역할별 풀 사이즈 분리(API 20 / 폴러 10), idle·connection·statement 타임아웃 세분화<br>
-          <span class="ps-label">결과</span> 1초 이상 쿼리 자동 로깅 체계까지 확보해 병목을 조기 탐지 가능
+          <span class="ps-label">원인</span> 운영 중 특정 분석 화면을 열면 다른 요청들이 줄줄이 타임아웃되는 장애가 발생. 로그를 보니 그 화면 하나가 커넥션 풀을 독점하고 있었고, API 서버(동시요청 多)와 폴러(순차처리 위주)가 같은 풀 설정을 그대로 쓰고 있어 역할별 특성이 전혀 반영돼 있지 않았음<br>
+          <span class="ps-label">해결</span> 역할별로 풀 사이즈를 나눠(API 20 / 폴러 10) 특정 요청이 전체를 독점하지 못하게 막고, 쿼리 제한시간을 5분으로 못박은 뒤 idle·connection·statement 타임아웃까지 세분화<br>
+          <span class="ps-label">결과</span> 느린 쿼리 경고와 1초 이상 쿼리 자동 로깅 체계까지 확보해, 같은 유형의 병목을 장애로 번지기 전에 조기 탐지 가능
+        </li>
+        <li>
+          <b>연간 자재 수불 리포트 쿼리 개선</b><br>
+          <span class="ps-label">원인</span> 연간 자재 수불 리포트 화면이 느리다는 보고를 받고 실행계획을 보니, 월별 칸을 만드는 generate_series 쿼리에서 날짜 컬럼에 함수를 씌워 비교하느라 인덱스를 전혀 타지 못하고 있었음. 운영 데이터로 재보니 월간 쿼리 4,243ms, 연간 쿼리 302ms로 체감 지연이 뚜렷했음<br>
+          <span class="ps-label">해결</span> 함수로 감싼 날짜 비교 대신, KST 기준 월 경계를 미리 UTC 상수로 변환해 범위 조건으로 바꾸는 방식과, 집계 전에 먼저 페이징하는 순서를 같이 비교해 적용. 복합 인덱스도 추가<br>
+          <span class="ps-label">결과</span> 운영 데이터 2,724행을 기존 결과와 1:1로 비교해 검증(이 과정에서 기존에 숨어 있던 데이터 버그 43칸도 추가로 발견). 월간 쿼리 4,243ms → 53ms(약 80배), 연간 쿼리 302ms → 47ms로 개선
         </li>
         <li>
           <b>선언적 현장 배포 시스템</b><br>
-          <span class="ps-label">문제</span> 폐쇄망이라 원격 배포가 불가능, 현장마다 이미지 버전이 제각각으로 흐트러짐<br>
-          <span class="ps-label">해결</span> site.conf(선언) + USB 오프라인 번들 + state/(회수한 실제 상태) 구조로 표준화<br>
-          <span class="ps-label">결과</span> "선언과 실제의 차이"를 항상 추적 가능, 현장 간 일관성 확보
+          <span class="ps-label">원인</span> 현장이 인터넷 없는 폐쇄망이라 원격 배포가 안 됐고, 현장마다 수동으로 올리다 보니 이미지 버전이 제각각으로 흐트러지는 문제를 현장 점검 중 확인함<br>
+          <span class="ps-label">해결</span> 로컬 폴더가 아니라 GitHub에 push된 태그를 git archive로 받아서만 빌드하도록 강제하고(태그 없으면 빌드 중단), site.conf(선언) + USB 오프라인 번들 + 현장에서 회수한 실제 상태(state/) 구조로 표준화<br>
+          <span class="ps-label">결과</span> "선언과 실제의 차이"를 항상 추적 가능. 배포 스크립트에 5단계 절차(이미지 load → 데이터 폴더 생성 → DB 기동 대기 → 서비스 기동 → 150초 헬스체크)를 둬 현장 3곳(오프라인 USB 포함) 간 일관성 확보
         </li>
         <li>
-          <b>GitHub Actions CI/CD 개선</b><br>
-          <span class="ps-label">문제</span> 배포 파이프라인 실패 시 원인(네트워크·DNS·포트)을 파악하기 어려움<br>
-          <span class="ps-label">해결</span> SSH 연결 진단 스텝 추가, 불안정한 @master 참조를 @v1 고정 버전으로 교체<br>
-          <span class="ps-label">결과</span> 배포 실패 원인 진단 시간 단축, 파이프라인 안정성 개선
+          <b>배포 파이프라인 진단 및 개발서버 자동 반영</b><br>
+          <span class="ps-label">원인</span> 배포 파이프라인이 실패할 때마다 네트워크·DNS·포트 중 어디가 문제인지 바로 알 수 없어 매번 로그를 뒤져야 했고, 개발서버는 수동 반영이라 머지 후에도 옛날 코드가 떠 있는 경우가 반복됨<br>
+          <span class="ps-label">해결</span> SSH 연결 진단 스텝을 추가해 네트워크 원인을 먼저 분리했고, 1분 주기 cron(track.sh)이 GitHub HEAD와 실행 중 이미지의 revision 라벨을 비교해 다르면 빌드 → 마이그레이션 → 재기동까지 자동 수행하도록 전환. 실패한 커밋은 기록해 같은 커밋으로는 재시도하지 않게 함<br>
+          <span class="ps-label">결과</span> 사이트별 flock으로 겹침을 막고 GitHub 조회 실패 시엔 아무것도 바꾸지 않는 안전장치까지 둬, 배포 실패 원인 진단 시간 단축과 파이프라인 안정성 개선
         </li>
         <li>
           <b>설비 자동화(UBM) 누적 로직</b><br>
-          <span class="ps-label">문제</span> 분당 1행씩 적재 시 행 수 폭증, 매분·정시 트리거가 겹치며 중복 적재 위험<br>
-          <span class="ps-label">해결</span> 15분 버킷 단위 누적 + 처리 시각 기록(lastRuntimeAt) 기반 재처리 차단<br>
-          <span class="ps-label">결과</span> 스케줄러 중복 실행에도 데이터 정합성(멱등성) 유지
+          <span class="ps-label">원인</span> 분당 1행씩 적재하다 보니 행 수가 빠르게 늘었고, 매분 트리거와 정시 트리거가 겹치는 순간에 같은 구간이 중복 적재될 위험을 코드 리뷰 중 발견<br>
+          <span class="ps-label">해결</span> 그냥 중복만 막을지, 저장 단위 자체를 바꿀지 두고 고민하다가 15분 버킷 단위로 묶어 누적하는 방식과 처리 시각(lastRuntimeAt) 기록 기반 재처리 차단을 함께 적용해, 재시작·재배포 후에도 같은 분을 두 번 계산하지 않도록 함<br>
+          <span class="ps-label">결과</span> 15분 버킷 적용으로 행 수가 1/15로 감소, 스케줄러 중복 실행에도 데이터 정합성(멱등성) 유지
         </li>
         <li>
           <b>소켓 재연결과 토큰 갱신 분리</b><br>
-          <span class="ps-label">문제</span> 토큰이 주기적으로 갱신될 때마다 소켓을 끊고 재연결하면 실시간 데이터 수신이 불필요하게 끊기는 구조였음<br>
+          <span class="ps-label">원인</span> 토큰이 주기적으로 갱신될 때마다 소켓을 끊고 재연결해서, 실시간 데이터 수신 화면이 갱신 주기마다 짧게 끊기는 현상을 테스트 중 확인함<br>
           <span class="ps-label">해결</span> 최초 연결과 단순 토큰 갱신을 구분해 갱신 시엔 소켓을 유지하고, 인증 만료로 인한 연결 에러일 때만 단일 Promise 기반 리프레시로 재연결하도록 설계<br>
-          <span class="ps-label">결과</span> 토큰 갱신 주기마다 발생하던 불필요한 재연결 제거
+          <span class="ps-label">결과</span> 토큰 갱신 주기마다 발생하던 불필요한 재연결 제거, 동시에 401이 여러 번 나도 refresh는 single-flight로 한 번만 수행
         </li>
       </ul>
 
@@ -843,7 +849,7 @@
     <button class="modal__close" data-modal-close>✕</button>
     <div class="project-detail career-detail">
       <span class="project-tag">CAREER · (주)엑센솔루션 · 2025.02 ~ 현재</span>
-      <h4>경력기술서 — 영역별 주요 내용</h4>
+      <h4>경력기술서 · 영역별 주요 내용</h4>
 
       <h5>백엔드</h5>
       <p>
@@ -915,7 +921,7 @@
           <span class="ps-label">결과</span> 페이지 전환 중에도 연결이 끊기지 않고, 중복 소켓 없이 채팅·크루 기능이 안정적으로 동작
         </li>
         <li>
-          <b>러닝 통계 차트 — Mock 폴백 제거, 실데이터 집계로 전환</b><br>
+          <b>러닝 통계 차트: Mock 폴백 제거, 실데이터 집계로 전환</b><br>
           <span class="ps-label">문제</span> 주간·월간·연간 통계 차트가 백엔드의 특정 사전집계 응답(weeklyBreakdown 등)이 없으면 조용히 Mock 데이터로 폴백, 일부 기간대 차트가 실제로는 가짜 데이터를 표시<br>
           <span class="ps-label">해결</span> 원본 러닝 세션 데이터에서 날짜 범위(주 시작일 보정 등)를 직접 계산해 클라이언트에서 실시간 집계하도록 재작성<br>
           <span class="ps-label">결과</span> 특정 응답 형식에 의존하지 않고, Mock 폴백 없이 실제 세션 데이터 기반의 정확한 통계 차트로 전환
@@ -964,34 +970,34 @@
       <h5>보안을 바라보는 관점의 변화</h5>
       <div class="career-timeline">
         <div class="career-timeline__item">
-          <b>지키는 보안 — 실무의 인증·인가</b>
+          <b>지키는 보안: 실무의 인증·인가</b>
           <span class="career-timeline__period">2025 ~ · 회사 업무</span>
           <p>JWT 발급 서버 분리, 동시 401을 1회 갱신으로 병합하는 single-flight, AES-256-GCM 브라우저 저장값 암호화를
           직접 구현하며 보안을 "지켜야 하는 규칙"으로 다뤘습니다. 그러다 "이 코드가 정말 안전한가"라는 질문으로
           관심이 옮겨갔습니다.</p>
         </div>
         <div class="career-timeline__item">
-          <b>찾는 보안 — VibeShield</b>
+          <b>찾는 보안: VibeShield</b>
           <span class="career-timeline__period">2026.06 – 2026.08 · 3인 팀 · 관제시스템·보안 아키텍처 담당</span>
           <p>AI가 생성한 코드의 취약점과 존재하지 않는 API(환각) 호출을 로컬에서 탐지하는 도구를 만들었습니다.
           보안 도구를 직접 설계하며 "왜 이 규칙이 이렇게 생겼는가"를 되짚었고, 도구의 완성도는 탐지율만큼이나
           "얼마나 덜 방해하는가"에 좌우된다는 걸 배웠습니다.</p>
         </div>
         <div class="career-timeline__item">
-          <b>내 서비스에 적용하는 보안 — AlphaAdopter</b>
+          <b>내 서비스에 적용하는 보안: AlphaAdopter</b>
           <span class="career-timeline__period">2026.09 ~ · 개인 프로젝트</span>
           <p>직접 운영하는 서비스에서 rate limiting, httpOnly 쿠키, DB 기반 RBAC·감사 로그, LLM 프롬프트 인젝션 방어,
           의존성 취약점 스캔 CI(내장 Tomcat critical CVE 3건 패치)까지 단계적으로 적용했습니다.</p>
         </div>
         <div class="career-timeline__item">
-          <b>증명하는 보안 — VibeSupervisor</b>
+          <b>증명하는 보안: VibeSupervisor</b>
           <span class="career-timeline__period">2026.10 ~ · 개발 중</span>
           <p>"취약점을 찾았다"보다 "누가 만들고, 누가 확인하고, 어떻게 조치했는지 보여줄 수 있다"가 실제 현장에서
           더 필요한 보안이라는 결론에 이르러, AI 코드의 출처·검토 이력을 기록하는 감독 도구를 만들고 있습니다.</p>
         </div>
       </div>
 
-      <h5>STEP 1 · VibeShield — 찾는 보안</h5>
+      <h5>STEP 1 · VibeShield(찾는 보안)</h5>
       <div class="career-detail">
         <div class="stat-chips">
           <span class="stat-chip"><b>83%</b> 환각 API 탐지율(Semgrep·SonarQube 0%)</span>
@@ -1005,13 +1011,13 @@
       <ul>
         <li><b>로컬 실행형</b>: 보안 도구가 코드를 클라우드로 보내면 폐쇄망·보안 민감 기업은 도입할 수 없어,
         Tree-sitter 다언어 AST 파서와 YAML 룰 매칭을 전부 로컬에서 실행되도록 설계</li>
-        <li><b>패턴 매칭이 못 잡는 영역</b>: 환각 API는 문법상 완전히 정상이라 기존 SAST로는 구조적으로 탐지 불가 —
+        <li><b>패턴 매칭이 못 잡는 영역</b>: 환각 API는 문법상 완전히 정상이라 기존 SAST로는 구조적으로 탐지 불가하기 때문에,
         PyPI·npm 공식 인덱스 화이트리스트 대조로 존재하지 않는 API와 슬롭스쿼팅 패키지를 탐지</li>
         <li><b>LLM 대신 룰베이스 결정론</b>: OWASP Top 10 9종을 ISMS-P·전자금융감독규정 조항에 매핑한 감사 리포트는
         같은 코드에 항상 같은 판정이 나와야 증빙이 되기 때문에, 판정이 흔들릴 수 있는 LLM 단독 방식을 택하지 않음</li>
       </ul>
 
-      <h5>전환점 — 실사용자 피드백</h5>
+      <h5>전환점: 실사용자 피드백</h5>
       <ul class="problem-solution-list">
         <li>
           <b>"잘 찾는 도구"가 현장의 문제를 다 풀지는 못했다</b><br>
@@ -1021,13 +1027,13 @@
         </li>
       </ul>
 
-      <h5>STEP 2 · VibeSupervisor — 증명하는 보안 (개발 중)</h5>
+      <h5>STEP 2 · VibeSupervisor(증명하는 보안, 개발 중)</h5>
       <ul>
         <li><b>커밋 단위 자동 기록</b>: git post-commit 훅이 커밋마다 작성자·AI 도구 출처(커밋 트레일러
         <code>AI-Generated: claude-code</code>)·변경 파일 해시를 원장에 남김</li>
-        <li><b>해시 체인 원장</b>: 각 레코드가 직전 레코드의 SHA-256 해시를 포함하는 체인(SQLite) — 중간 기록을
+        <li><b>해시 체인 원장</b>: 각 레코드가 직전 레코드의 SHA-256 해시를 포함하는 체인(SQLite)으로 구성해, 중간 기록을
         고치면 이후 체인이 어긋나 <code>verify</code>가 깨진 지점을 보고</li>
-        <li><b>코드는 밖으로 나가지 않는다</b>: 코드 본문은 저장하지 않고 파일 해시만 남김 — VibeShield의 로컬 실행 원칙을 그대로 계승</li>
+        <li><b>코드는 밖으로 나가지 않는다</b>: 코드 본문은 저장하지 않고 파일 해시만 남겨 VibeShield의 로컬 실행 원칙을 그대로 계승</li>
         <li><b>모르는 건 모른다고 표기</b>: 출처를 판단할 수 없는 커밋은 "미상"으로 숨기지 않고 드러내고, 룰셋 버전·해시를
         고정해 같은 범위를 다시 생성하면 같은 결과가 나오는 ISMS-P 매핑 감독 리포트 형식을 설계(샘플 단계)</li>
       </ul>
@@ -1068,11 +1074,11 @@
       <h5>실측 결과</h5>
       <ul>
         <li><b>AI 2차 필터링</b>: 문자열 매칭만으로는 "카카오" 같은 일반명사성 키워드에서 노이즈가 심한 문제를
-        Claude Haiku 2차 판단으로 해결 — 실제 수집 데이터 30건 재검증 기준 <b>노이즈 60% 감소</b></li>
+        Claude Haiku 2차 판단으로 해결했고, 실제 수집 데이터 30건 재검증 기준 <b>노이즈 60% 감소</b></li>
         <li><b>eval 데이터셋 기반 AI 필터 튜닝</b>: 직접 라벨링한 시드 20건 eval 데이터셋으로 precision·recall·F1을
         측정하니 78%·100%·88%에 머물러 있었음. 오탐 3건("카카오맵" 여행 팁 기사, 비트코인 지갑 분실
         경험담 등)의 공통 패턴(제품명 언급/개인 경험담)을 분석해 프롬프트에 명시적 판단 기준을 추가한 뒤
-        재측정 — 시드 20건 기준 <b>precision·recall·F1 100%</b>. 다만 튜닝에 쓴 데이터로 다시 잰 값이라,
+        재측정한 결과 시드 20건 기준 <b>precision·recall·F1 100%</b>. 다만 튜닝에 쓴 데이터로 다시 잰 값이라,
         실데이터로 데이터셋을 50~100건으로 늘리고 튜닝용·검증용을 분리해 재측정하는 것이 다음 과제</li>
         <li><b>임베딩 기반 기사 중복 제거</b>: 같은 사건이 여러 매체에서 다른 문장으로 보도되면 중복
         알림이 나가는 문제를, Voyage AI 임베딩의 코사인 유사도로 감지해 제거. 문자열 매칭을 통과한
@@ -1088,7 +1094,7 @@
         <li><b>멀티스텝 AI 에이전트</b>: 기존 AI 기능(관련도 필터·임베딩 중복제거)은 전부 한 번 묻고
         한 번 답 받는 단발성 tool use였는데, 관리자가 특정 사용자를 지목해 조사를 요청하면 모델이
         스스로 어떤 조사 도구(가입 정보·구독 패턴·참여도)를 몇 번 호출할지 판단하며 반복하다가
-        스스로 결론을 보고하는 에이전트 루프(ReAct 패턴)를 구현 — 결론 없이 도구만 반복 호출하면
+        스스로 결론을 보고하는 에이전트 루프(ReAct 패턴)를 구현했고, 결론 없이 도구만 반복 호출하면
         최대 반복 횟수에서 강제 종료해 안전하게 "조사 불가" 처리하고, 사용자 입력(구독 키워드)은
         델리미터로 감싸 프롬프트 인젝션을 방어. 관리자 대시보드의 "조사" 버튼과 권한 변경 감사 로그
         화면으로 실제 사용 가능하게 연결했고, 정상·폭주 구독·비실사용·신규 가입 4가지 시나리오를 실제
@@ -1117,7 +1123,7 @@
         <li>
           <b>구독 캐시 도입 후 통합테스트가 드러낸 레이스 컨디션</b><br>
           <span class="ps-label">문제</span> 뉴스 1건마다 구독 테이블 전체를 읽던 걸(N+1성 부하) 메모리 캐시로 바꾸자, "구독 생성 → 캐시 갱신 전 → 매칭 뉴스가 먼저 소비됨" 레이스로 매칭을 영구 누락하는 경우 발생<br>
-          <span class="ps-label">해결</span> 실제 서비스는 구독 생성 직후 캐시를 즉시 갱신하도록 설계했는데, 통합테스트가 이를 우회해서 노출된 것을 확인 — 테스트도 동일 패턴으로 수정<br>
+          <span class="ps-label">해결</span> 실제 서비스는 구독 생성 직후 캐시를 즉시 갱신하도록 설계했는데, 통합테스트가 이를 우회해서 노출된 것을 확인했고, 테스트도 동일 패턴으로 수정<br>
           <span class="ps-label">결과</span> 캐시 도입으로 DB 부하를 줄이면서도 매칭 누락 없음을 테스트로 보장
         </li>
         <li>
@@ -1128,19 +1134,19 @@
         </li>
         <li>
           <b>관리자 API의 N+1 쿼리 (2건)</b><br>
-          <span class="ps-label">문제</span> 유저 목록 조회 후 유저마다 구독 수를 별도 COUNT 쿼리로 조회 — 본인의 다른 실무 프로젝트에서도 동일한 패턴을 발견<br>
+          <span class="ps-label">문제</span> 유저 목록 조회 후 유저마다 구독 수를 별도 COUNT 쿼리로 조회하는 구조였고, 본인의 다른 실무 프로젝트에서도 동일한 패턴을 발견<br>
           <span class="ps-label">해결</span> GROUP BY 일괄 집계 쿼리로 교체, 트랜잭션 스코프 밖에서 외부 AI API를 호출하도록 분리, 누락된 인덱스 6개 추가<br>
-          <span class="ps-label">결과</span> 여러 프로젝트에서 반복되던 습관적 패턴임을 인지 — 코드 리뷰 체크리스트에 반영
+          <span class="ps-label">결과</span> 여러 프로젝트에서 반복되던 습관적 패턴임을 인지해 코드 리뷰 체크리스트에 반영
         </li>
         <li>
           <b>Spring Boot가 RestClient.Builder를 자동으로 빈 등록해주지 않음</b><br>
-          <span class="ps-label">문제</span> Claude/Voyage 클라이언트에 RestClient.Builder를 주입하려 했는데 테스트에서 "No qualifying bean" 예외 발생 — 이 프로젝트가 쓰는 Spring Boot 버전은 기본 자동설정에서 이 빈을 제공하지 않음<br>
+          <span class="ps-label">문제</span> Claude/Voyage 클라이언트에 RestClient.Builder를 주입하려 했는데 테스트에서 "No qualifying bean" 예외 발생. 이 프로젝트가 쓰는 Spring Boot 버전은 기본 자동설정에서 이 빈을 제공하지 않음<br>
           <span class="ps-label">해결</span> 직접 빈으로 등록하되, 여러 컴포넌트가 baseUrl 등 서로 다른 설정을 하는 가변 빌더라는 점을 고려해 prototype 스코프로 등록해 컴포넌트마다 독립된 인스턴스를 받도록 함<br>
           <span class="ps-label">결과</span> 이후 추가되는 외부 API 클라이언트(Voyage 등)도 같은 패턴으로 재사용 가능해짐
         </li>
         <li>
           <b>취약점 스캐너가 백엔드 의존성을 아예 못 보고 있었음</b><br>
-          <span class="ps-label">문제</span> 스캔을 붙이자 frontend 취약점만 잡히고 core-service(Gradle)는 비어 있었음 — 의존성 버전 상당수가 Spring Boot BOM으로 관리돼 build.gradle.kts 정적 분석만으로는 실제 버전을 알 수 없었던 것<br>
+          <span class="ps-label">문제</span> 스캔을 붙이자 frontend 취약점만 잡히고 core-service(Gradle)는 비어 있었음. 의존성 버전 상당수가 Spring Boot BOM으로 관리돼 build.gradle.kts 정적 분석만으로는 실제 버전을 알 수 없었던 것<br>
           <span class="ps-label">해결</span> Gradle을 실제로 실행해 해석된 의존성 그래프를 제출하는 dependency-submission 워크플로를 PR·main 양쪽에 추가<br>
           <span class="ps-label">결과</span> 첫 실행에서 운영 서버가 쓰는 내장 Tomcat의 critical CVE 3건(인가 우회 2건, DIGEST 인증 재전송 우회 1건)을 발견. 일반 Gradle constraints로는 BOM에 다시 덮어써지는 것을 확인하고 <code>tomcat.version</code> 프로퍼티 오버라이드로 11.0.24 → 11.0.27 패치, 이어서 jackson-core·lz4-java high CVE도 정리
         </li>
@@ -1252,7 +1258,7 @@
     <button class="modal__close" data-modal-close>✕</button>
     <div class="project-detail career-detail">
       <span class="project-tag">CAPSTONE · 2024.09 – 2024.12</span>
-      <h4>기업협업(삼진정밀) 융합캡스톤디자인 — WWW(리워드 시스템 앱)</h4>
+      <h4>기업협업(삼진정밀) 융합캡스톤디자인 · WWW(리워드 시스템 앱)</h4>
       <span class="pc-award"><i class="fas fa-trophy"></i> 혁신교과 성과 발표대회 최우수상 (2024.12.13)</span>
       <span class="role-tag">소프트웨어 담당</span>
       <p>
