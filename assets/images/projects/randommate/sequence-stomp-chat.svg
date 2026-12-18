@@ -54,8 +54,8 @@
 
     <rect x="820" y="305" width="360" height="90" rx="8" fill="#1c2029" stroke="#2563EB" stroke-width="1.2"/>
     <text x="838" y="326" fill="#ffffff" font-weight="700">⑤ onConnected — 4개 큐 구독</text>
-    <text x="838" y="344" fill="#a89f96" font-size="10">/user/queue/chat · chat-events</text>
-    <text x="838" y="360" fill="#a89f96" font-size="10">/user/queue/chat-read · errors</text>
+    <text x="838" y="344" fill="#a89f96" font-size="10">/user/queue/chat ,  chat-events</text>
+    <text x="838" y="360" fill="#a89f96" font-size="10">/user/queue/chat-read ,  errors</text>
     <text x="838" y="378" fill="#a89f96" font-size="10">listener Set에 등록된 컴포넌트로 브로드캐스트</text>
 
     <line x1="640" y1="440" x2="120" y2="440" stroke="#2563EB" stroke-width="2" marker-end="url(#arrowR)"/>
@@ -68,5 +68,5 @@
 
   <rect x="40" y="530" width="1140" height="55" rx="10" fill="#12151c" stroke="#262b36"/>
   <text x="60" y="552" fill="#2563EB" font-size="12.5" font-weight="800">왜 싱글턴인가</text>
-  <text x="60" y="570" fill="#ffffff" font-size="11">채팅·크루 등 여러 화면이 각자 연결을 만들면 중복 소켓·중복 재연결 로직이 생김 → refCount 기반 공유로 연결을 1개로 유지</text>
+  <text x="60" y="570" fill="#ffffff" font-size="11">채팅, 크루 등 여러 화면이 각자 연결을 만들면 중복 소켓, 중복 재연결 로직이 생김 → refCount 기반 공유로 연결을 1개로 유지</text>
 </svg>
